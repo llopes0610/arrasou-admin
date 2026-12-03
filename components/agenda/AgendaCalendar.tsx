@@ -47,13 +47,10 @@ import "@fullcalendar/react/themes/classic/palette.css";
 
 
 import {
-
+  Ban,
   CalendarDays,
-
   Loader2,
-
   Plus,
-
 } from "lucide-react";
 
 
@@ -65,6 +62,10 @@ import { createClient } from "@/lib/supabase/client";
 import NewAppointmentModal from "./NewAppointmentModal";
 
 import AppointmentDetailsModal from "./AppointmentDetailsModal";
+
+import ScheduleBlockModal, {
+  type ScheduleBlock,
+} from "./ScheduleBlockModal";
 
 
 
@@ -91,6 +92,18 @@ type AgendaCalendarProps = {
 
 
 const APPOINTMENTS_PAGE_SIZE = 1000;
+
+/*
+ * Bloqueios carregados a partir de N dias atrás:
+ * os antigos não interessam mais na agenda.
+ */
+const BLOCKS_LOOKBACK_DAYS = 60;
+
+const BLOCK_COLORS = {
+  backgroundColor: "#E7E5E4",
+  borderColor: "#78716C",
+  textColor: "#292524",
+};
 
 
 
@@ -1034,7 +1047,7 @@ export default function AgendaCalendar({
 
 
 
-  useEffect(() => {
+    useEffect(() => {
 
     void loadAppointments();
 
@@ -1043,6 +1056,114 @@ export default function AgendaCalendar({
     loadAppointments,
 
   ]);
+
+
+
+  /* ==========================================================
+
+     BLOQUEIOS DE HORÁRIO
+
+  ========================================================== */
+
+  const [
+    blocks,
+    setBlocks,
+  ] =
+    useState<
+      ScheduleBlock[]
+    >([]);
+
+  const [
+    blockModalOpen,
+    setBlockModalOpen,
+  ] =
+    useState(false);
+
+  const [
+    selectedBlock,
+    setSelectedBlock,
+  ] =
+    useState<
+      ScheduleBlock | null
+    >(null);
+
+  const loadBlocks =
+    useCallback(
+      async () => {
+        setBlocks(
+          await fetchScheduleBlocks(
+            supabase
+          )
+        );
+      },
+      [
+        supabase,
+      ]
+    );
+
+  useEffect(() => {
+    let cancelled = false;
+
+    void fetchScheduleBlocks(
+      supabase
+    ).then(
+      (rows) => {
+        if (!cancelled) {
+          setBlocks(rows);
+        }
+      }
+    );
+
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    supabase,
+  ]);
+
+  const calendarEvents =
+    useMemo(
+      () => [
+        ...events,
+        ...blocks.map(
+          (block) => ({
+            id: `block-${block.id}`,
+            title:
+              `Bloqueado • ${block.professionalName}`,
+            start:
+              block.startAt,
+            end:
+              block.endAt,
+            ...BLOCK_COLORS,
+            extendedProps: {
+              kind:
+                "block" as const,
+              blockId:
+                block.id,
+              professionalName:
+                block.professionalName,
+              reason:
+                block.reason,
+            },
+          })
+        ),
+      ],
+      [
+        events,
+        blocks,
+      ]
+    );
+
+  function handleNewBlock() {
+    setSelectedBlock(null);
+    setBlockModalOpen(true);
+  }
+
+  function handleCloseBlockModal() {
+    setBlockModalOpen(false);
+    setSelectedBlock(null);
+  }
+
 
 
 
@@ -1088,13 +1209,31 @@ export default function AgendaCalendar({
 
 
 
-  function handleEventClick(
+    function handleEventClick(
 
     info:
 
       EventClickInfo
 
   ) {
+
+    if (
+      info.event.extendedProps.kind ===
+      "block"
+    ) {
+      setSelectedBlock(
+        blocks.find(
+          (block) =>
+            block.id ===
+            info.event.extendedProps.blockId
+        ) ?? null
+      );
+
+      setBlockModalOpen(true);
+
+      return;
+    }
+
 
     setSelectedAppointmentId(
 
@@ -1314,17 +1453,14 @@ export default function AgendaCalendar({
 
 
 
-    const colors =
-
-      getAppointmentColors(
-
-        props.status,
-
-        props.professionalName
-
-      );
-
-
+        const colors =
+      info.event.extendedProps.kind ===
+      "block"
+        ? BLOCK_COLORS
+        : getAppointmentColors(
+            props.status,
+            props.professionalName
+          );
 
     info.el.style.setProperty(
 
@@ -1562,6 +1698,51 @@ export default function AgendaCalendar({
 
 
 
+                        <div
+              className="
+                flex
+                w-full
+                flex-col
+                gap-2
+                sm:flex-row
+                md:w-auto
+              "
+            >
+
+            <button
+              type="button"
+              onClick={
+                handleNewBlock
+              }
+              className="
+                flex
+                min-h-11
+                w-full
+                items-center
+                justify-center
+                gap-2
+                rounded-xl
+                border
+                border-black/15
+                bg-white
+                px-5
+                text-sm
+                font-semibold
+                text-[#111]
+                transition-all
+                hover:bg-black/[0.03]
+                md:w-auto
+              "
+            >
+              <Ban
+                className="
+                  h-4
+                  w-4
+                "
+              />
+              Bloquear horário
+            </button>
+
             <button
 
               type="button"
@@ -1571,6 +1752,7 @@ export default function AgendaCalendar({
                 handleNewAppointment
 
               }
+
 
               className="
 
@@ -1626,9 +1808,12 @@ export default function AgendaCalendar({
 
 
 
-              Novo agendamento
+                            Novo agendamento
 
             </button>
+
+            </div>
+
 
           </div>
 
@@ -2243,9 +2428,9 @@ export default function AgendaCalendar({
 
 
 
-              events={
+                            events={
 
-                events
+                calendarEvents
 
               }
 
@@ -2393,13 +2578,42 @@ export default function AgendaCalendar({
 
               ) => {
 
-                const props =
+                                const props =
 
                   info
 
                     .event
 
                     .extendedProps;
+
+                if (
+                  props.kind ===
+                  "block"
+                ) {
+                  return (
+                    <BlockEventContent
+                      professionalName={
+                        String(
+                          props.professionalName
+                        )
+                      }
+                      reason={
+                        (props.reason as string | null) ??
+                        null
+                      }
+                      showProfessional={
+                        currentUserRole ===
+                          "admin" ||
+                        isReceptionist
+                      }
+                      compact={
+                        isMobile ||
+                        info.isShort
+                      }
+                    />
+                  );
+                }
+
 
 
 
@@ -2910,6 +3124,44 @@ export default function AgendaCalendar({
 
 
 
+      <ScheduleBlockModal
+
+
+
+        open={blockModalOpen}
+
+
+
+        block={selectedBlock}
+
+
+
+        initialDate={null}
+
+
+
+        currentUserRole={currentUserRole}
+
+
+
+        isReceptionist={isReceptionist}
+
+
+
+        onClose={handleCloseBlockModal}
+
+
+
+        onChanged={loadBlocks}
+
+
+
+      />
+
+
+
+
+
       <NewAppointmentModal
 
         open={
@@ -3393,4 +3645,149 @@ function DepositBadge({
       $ {shortValue}
     </span>
   );
+}
+
+
+/* ============================================================
+
+   CARD DE BLOQUEIO
+
+============================================================ */
+
+function BlockEventContent({
+  professionalName,
+  reason,
+  showProfessional,
+  compact,
+}: {
+  professionalName: string;
+  reason: string | null;
+  showProfessional: boolean;
+  compact: boolean;
+}) {
+  const subtitle = [
+    showProfessional ? professionalName : null,
+    reason,
+  ]
+    .filter(Boolean)
+    .join(" • ");
+
+  return (
+    <div
+      title={`Bloqueado${subtitle ? ` • ${subtitle}` : ""}`}
+      className="h-full min-w-0 overflow-hidden px-1.5 py-1 leading-tight"
+      style={{
+        backgroundImage:
+          "repeating-linear-gradient(135deg, transparent 0 6px, rgba(0,0,0,0.05) 6px 12px)",
+      }}
+    >
+      <p className="flex min-w-0 items-center gap-1 text-[11px] font-bold uppercase tracking-wide">
+        <Ban className="h-3 w-3 shrink-0" />
+        <span className="truncate">
+          Bloqueado
+        </span>
+      </p>
+
+      {!compact && subtitle && (
+        <p className="mt-0.5 truncate text-[11px]">
+          {subtitle}
+        </p>
+      )}
+    </div>
+  );
+}
+
+
+/* ============================================================
+
+   BLOQUEIOS: CONSULTA
+
+============================================================ */
+
+async function fetchScheduleBlocks(
+  supabase: ReturnType<typeof createClient>
+): Promise<ScheduleBlock[]> {
+  const since =
+    new Date(
+      Date.now() -
+        BLOCKS_LOOKBACK_DAYS *
+          86_400_000
+    ).toISOString();
+
+  const {
+    data,
+    error,
+  } =
+    await supabase
+      .from(
+        "schedule_blocks"
+      )
+      .select(`
+        id,
+        professional_id,
+        start_at,
+        end_at,
+        reason,
+
+        professionals (
+          display_name
+        )
+      `)
+      .gte(
+        "end_at",
+        since
+      )
+      .order(
+        "start_at",
+        {
+          ascending:
+            true,
+        }
+      );
+
+  if (error) {
+    /*
+     * Não derruba a agenda: sem a tabela
+     * (migration não rodada) só não há bloqueios.
+     */
+    console.error(
+      "Erro ao carregar bloqueios:",
+      error
+    );
+
+    return [];
+  }
+
+  type BlockRow = {
+    id: string;
+    professional_id: string;
+    start_at: string;
+    end_at: string;
+    reason: string | null;
+    professionals:
+      | { display_name: string }
+      | { display_name: string }[]
+      | null;
+  };
+
+  return (
+      (data ?? []) as unknown as BlockRow[]
+    ).map(
+      (row) => ({
+        id: row.id,
+        professionalId:
+          row.professional_id,
+        professionalName:
+          getRelation(
+            row.professionals
+          )?.display_name ??
+          "Profissional",
+        startAt:
+          row.start_at,
+        endAt:
+          row.end_at,
+        reason:
+          row.reason,
+      })
+    );
 }

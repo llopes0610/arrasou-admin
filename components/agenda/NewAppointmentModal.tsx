@@ -27,6 +27,8 @@ import {
 
 import { createClient } from "@/lib/supabase/client";
 
+import { getScheduleBlockErrorMessage } from "./ScheduleBlockModal";
+
 /* ============================================================
    PROPS
 ============================================================ */
@@ -1120,7 +1122,8 @@ export default function NewAppointmentModal({
       );
 
       setError(
-        "Não foi possível criar o agendamento. Verifique os dados e tente novamente."
+        getScheduleBlockErrorMessage(submitError) ??
+          "Não foi possível criar o agendamento. Verifique os dados e tente novamente."
       );
     } finally {
       setLoading(

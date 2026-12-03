@@ -29,6 +29,8 @@ import {
 
 import { createClient } from "@/lib/supabase/client";
 
+import { getScheduleBlockErrorMessage } from "./ScheduleBlockModal";
+
 import RescheduleAppointmentModal from "./RescheduleAppointmentModal";
 import AppointmentAnamnesisCard from "./AppointmentAnamnesisCard";
 
@@ -391,7 +393,12 @@ export default function AppointmentDetailsModal({
           message.includes("conflicting key value") ||
           message.includes("exclusion constraint")
         ) {
-          setError("Essa profissional já possui um atendimento nesse horário.");
+                    setError("Essa profissional já possui um atendimento nesse horário.");
+          return;
+        }
+        const blockedMessage = getScheduleBlockErrorMessage(rpcError);
+        if (blockedMessage) {
+          setError(blockedMessage);
           return;
         }
         throw rpcError;
@@ -435,7 +442,10 @@ export default function AppointmentDetailsModal({
       await onUpdated();
     } catch (updateError) {
       console.error("Erro ao alterar status:", updateError);
-      setError("Não foi possível atualizar o atendimento.");
+      setError(
+        getScheduleBlockErrorMessage(updateError) ??
+          "Não foi possível atualizar o atendimento."
+      );
     } finally {
       setActionLoading(false);
     }

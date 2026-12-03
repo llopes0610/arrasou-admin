@@ -16,6 +16,8 @@ import {
 
 import { createClient } from "@/lib/supabase/client";
 
+import { getScheduleBlockErrorMessage } from "./ScheduleBlockModal";
+
 type RescheduleAppointmentModalProps = {
   open: boolean;
 
@@ -254,7 +256,8 @@ export default function RescheduleAppointmentModal({
     );
 
     setError(
-      "Não foi possível remarcar o atendimento."
+      getScheduleBlockErrorMessage(updateError) ??
+        "Não foi possível remarcar o atendimento."
     );
   } finally {
     setLoading(
