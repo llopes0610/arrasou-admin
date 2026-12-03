@@ -90,6 +90,10 @@ type AgendaCalendarProps = {
 
 
 
+const APPOINTMENTS_PAGE_SIZE = 1000;
+
+
+
 type AppointmentStatus =
 
   | "scheduled"
@@ -707,105 +711,97 @@ export default function AgendaCalendar({
 
         try {
 
-          const {
+          /*
+           * O Supabase devolve no máximo 1000 linhas por consulta.
+           * Buscamos em páginas para não cortar os agendamentos
+           * mais futuros. Cancelados não aparecem no calendário.
+           */
+          const rows: AppointmentRow[] = [];
 
-            data,
-
-            error,
-
-          } =
-
-            await supabase
-
-              .from(
-
-                "appointments"
-
-              )
-
-              .select(`
-
-                id,
-
-                start_at,
-
-                end_at,
-
-                status,
-
-                notes,
-
-                deposit_amount,
-
-
-
-                clients (
-
-                  id,
-
-                  full_name,
-
-                  phone
-
-                ),
-
-
-
-                professionals (
-
-                  id,
-
-                  display_name
-
-                ),
-
-
-
-                appointment_services (
-
-                  id,
-
-                  service_name,
-
-                  unit_price
-
+          for (
+            let from = 0;
+            ;
+            from += APPOINTMENTS_PAGE_SIZE
+          ) {
+            const {
+              data,
+              error,
+            } =
+              await supabase
+                .from(
+                  "appointments"
                 )
+                .select(`
+                  id,
+                  start_at,
+                  end_at,
+                  status,
+                  notes,
+                  deposit_amount,
 
-              `)
+                  clients (
+                    id,
+                    full_name,
+                    phone
+                  ),
 
-              .order(
+                  professionals (
+                    id,
+                    display_name
+                  ),
 
-                "start_at",
+                  appointment_services (
+                    id,
+                    service_name,
+                    unit_price
+                  )
+                `)
+                .neq(
+                  "status",
+                  "canceled"
+                )
+                .order(
+                  "start_at",
+                  {
+                    ascending:
+                      true,
+                  }
+                )
+                .order(
+                  "id",
+                  {
+                    ascending:
+                      true,
+                  }
+                )
+                .range(
+                  from,
+                  from +
+                    APPOINTMENTS_PAGE_SIZE -
+                    1
+                );
 
-                {
+            if (error) {
+              throw error;
+            }
 
-                  ascending:
+            const page =
+              (
+                data ??
+                []
+              ) as unknown as AppointmentRow[];
 
-                    true,
+            rows.push(
+              ...page
+            );
 
-                }
-
-              );
-
-
-
-          if (error) {
-
-            throw error;
-
+            if (
+              page.length <
+              APPOINTMENTS_PAGE_SIZE
+            ) {
+              break;
+            }
           }
-
-
-
-          const rows =
-
-            (
-
-              data ??
-
-              []
-
-            ) as unknown as AppointmentRow[];
 
 
 
